@@ -293,7 +293,9 @@ final class RealtimeHost {
             reports.showLoading(question)
             do {
                 let screenText = snapshot?.lines.prefix(40).map { $0.line.text }.joined(separator: " / ")
-                let report = try await WebResearch.research(question, context: screenText)
+                let report = try await WebResearch.research(question, context: screenText) { searchReport in
+                    reports.show(searchReport)
+                }
                 guard !Task.isCancelled else { return ("Stopped.", nil) }
                 reports.show(report)
                 return ("The full report is now in a card on the user's screen. Reply with ONE short line: the key takeaway in your own words. Don't repeat the report." + Self.reportMarker + report.plainText, nil)
