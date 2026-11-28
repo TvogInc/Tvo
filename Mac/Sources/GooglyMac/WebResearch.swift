@@ -34,13 +34,23 @@ enum WebResearch {
         }
     }
 
-    static func research(_ question: String, context: String?) async throws -> ResearchReport {
+    static func research(
+        _ question: String,
+        context: String?,
+        onSearchResults: @MainActor (ResearchReport) -> Void = { _ in }
+    ) async throws -> ResearchReport {
         guard let key = Keychain.get(.gemini) else { throw ResearchError.noKey }
         let results = try await search(question)
         guard !results.isEmpty else { throw ResearchError.failed("DuckDuckGo returned no web results.") }
         let selectedResults = Array(results.prefix(maxSummaryResults))
         let sources = selectedResults.map { ($0.title, $0.url) }
-        var lastTemporaryError: ResearchError?
+        let searchReport = ResearchReport(
+            question: question,
+            title: "Search results",
+            paragraphs: selectedResults.prefix(4).map { String($0.snippet.prefix(maxSnippetCharacters)) },
+            sources: sources
+        )
+        await onSearchResults(searchReport)
 
         for summaryModel in summaryModels {
             do {
@@ -53,11 +63,9 @@ enum WebResearch {
                     sources: sources
                 )
             } catch ResearchError.rateLimited {
-                lastTemporaryError = .rateLimited
                 continue
             } catch let error as ResearchError {
                 if case .retryWithAnotherModel = error {
-                    lastTemporaryError = error
                     continue
                 }
                 throw error
@@ -65,8 +73,7 @@ enum WebResearch {
                 throw error
             }
         }
-        if let lastTemporaryError { throw lastTemporaryError }
-        throw ResearchError.failed("Gemini couldn't summarize the web results.")
+        return searchReport
     }
 
     private struct SearchResult {
